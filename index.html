@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#000000">
+    <title>ANONIMm</title>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <style>
+        :root { --bg: #000000; --side: #0a0a0a; --acc: #00ff41; --txt: #ffffff; --admin: #ff3e3e; --dim: #333; }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: 'Courier New', monospace; }
+        body { margin: 0; background: var(--bg); color: var(--txt); height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+
+        /* Screens */
+        .screen { display: none; height: 100vh; width: 100%; flex-direction: column; position: absolute; background: var(--bg); top:0; left:0; }
+        .screen.active { display: flex; }
+
+        /* Header */
+        .header { height: 60px; padding: 0 15px; background: var(--side); display: flex; align-items: center; border-bottom: 1px solid var(--dim); z-index: 10; }
+        .header b { flex: 1; font-size: 18px; color: var(--acc); letter-spacing: 2px; }
+
+        /* Messages */
+        .msgs { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; margin-bottom: 130px; }
+        .msg { padding: 10px; border: 1px solid var(--dim); margin: 5px 0; max-width: 85%; font-size: 14px; position: relative; border-radius: 4px; }
+        .sent { align-self: flex-end; border-color: var(--acc); }
+        .recv { align-self: flex-start; background: #0a0a0a; }
+        .msg img { max-width: 100%; border-radius: 4px; margin-top: 5px; }
+        .reaction { position: absolute; bottom: -10px; right: 5px; background: #000; border: 1px solid var(--acc); border-radius: 10px; padding: 0 4px; font-size: 10px; cursor: pointer; }
+
+        /* Input Area */
+        .input-container { position: fixed; bottom: 60px; left: 0; width: 100%; background: var(--side); padding: 10px; display: flex; gap: 8px; border-top: 1px solid var(--dim); z-index: 1000; }
+        .input-container input { flex: 1; padding: 10px; border: 1px solid var(--dim); background: #000; color: var(--acc); outline: none; }
+        .btn-icon { background: none; border: 1px solid var(--dim); color: var(--txt); padding: 5px 12px; cursor: pointer; }
+        .send-btn { background: var(--acc); color: #000; border: none; font-weight: bold; padding: 0 15px; }
+
+        /* Tabs */
+        .tab-bar { position: fixed; bottom: 0; left: 0; width: 100%; height: 60px; background: var(--side); display: flex; border-top: 1px solid var(--dim); z-index: 1001; }
+        .tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px; color: #555; cursor: pointer; }
+        .tab.active { color: var(--acc); }
+        .tab.active-admin { color: var(--admin); }
+
+        /* Lists & Buttons */
+        .chat-item { padding: 15px; border-bottom: 1px solid #111; cursor: pointer; display: flex; justify-content: space-between; }
+        .chat-item:active { background: #0a0a0a; }
+        .btn-full { width: 100%; padding: 12px; margin-bottom: 10px; background: none; font-weight: bold; cursor: pointer; }
+        
+        #auth-screen { position: fixed; inset: 0; background: #000; z-index: 30000; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 30px; }
+        #auth-screen input { width: 100%; padding: 12px; margin: 10px 0; background: #000; border: 1px solid var(--acc); color: var(--acc); }
+        #auth-screen button { width: 100%; padding: 12px; background: var(--acc); border: none; color: #000; font-weight: bold; margin-top: 10px; }
+
+        .hidden { display: none !important; }
+        .tick { color: #00ff41; font-weight: bold; }
+        .secret-key { color: var(--admin); font-size: 10px; }
+    </style>
+</head>
+<body>
+
+<div id="auth-screen">
+    <h1 style="color:var(--acc); letter-spacing: 5px;">ANONIMm</h1>
+    <p style="font-size: 10px; color: #444;">SECURE ENCRYPTED NETWORK</p>
+    <input type="text" id="a-phone" placeholder="Phone number (identity key)">
+    <input type="password" id="a-pass" placeholder="Access password">
+    <button onclick="auth()">INITIALIZE SESSION</button>
+</div>
+
+<div id="screen-chats" class="screen active">
+    <div class="header"><b>ANONIMm</b> <span id="me-nick" style="font-size:12px; opacity:0.6"></span></div>
+    <div id="clist" style="flex:1; overflow-y:auto; padding-bottom:70px;"></div>
+</div>
+
+<div id="screen-search" class="screen">
+    <div class="header"><b>SEARCH_DB</b></div>
+    <div style="padding:10px;">
+        <input type="text" id="searchU" placeholder="Find @username..." oninput="searchUser(this.value)" style="width:100%; padding:10px; background:#000; border:1px solid #333; color:var(--acc);">
+        <div id="search-results"></div>
+    </div>
+</div>
+
+<div id="screen-settings" class="screen">
+    <div class="header"><b>TERMINAL_CFG</b></div>
+    <div style="padding:20px;">
+        <button class="btn-full" onclick="editUsername()" style="border:1px solid var(--dim); color:#fff;">CHANGE @ID</button>
+        <div id="premium-tools" class="hidden">
+            <p style="color:var(--acc); margin-top:20px;">-- PREMIUM ENABLED --</p>
+            <button class="btn-full" onclick="createChatPrompt('group')" style="border:1px solid var(--acc); color:var(--acc);">CREATE GROUP</button>
+            <button class="btn-full" onclick="createChatPrompt('channel')" style="border:1px solid var(--acc); color:var(--acc);">CREATE CHANNEL</button>
+        </div>
+        </div>
+</div>
+
+<div id="screen-admin" class="screen">
+    <div class="header"><b style="color:var(--admin)">ROOT_ACCESS</b></div>
+    <div style="padding:20px;">
+        <p style="color:#555; font-size:12px;">ENTER @USERNAME OR UID</p>
+        <input type="text" id="target-id" placeholder="Target @username..." style="width:100%; padding:12px; background:#000; border:1px solid var(--admin); color:var(--admin); margin-bottom:20px;">
+        
+        <button class="btn-full" onclick="adminAction('isPremium', true)" style="background:var(--acc); color:#000;">GRANT PREMIUM</button>
+        <button class="btn-full" onclick="adminAction('isPremium', false)" style="border:1px solid var(--dim); color:#fff;">REVOKE PREMIUM</button>
+        
+        <button class="btn-full" onclick="adminAction('hasTick', true)" style="background:var(--acc); color:#000; margin-top:20px;">GRANT TICK [V]</button>
+        <button class="btn-full" onclick="adminAction('hasTick', false)" style="border:1px solid var(--dim); color:#fff;">REVOKE TICK</button>
+    </div>
+</div>
+
+<div id="screen-chat-view" class="screen">
+    <div class="header">
+        <span onclick="showScreen('screen-chats', 'tab-c')" style="margin-right:15px; cursor:pointer;">< BACK</span>
+        <b id="chat-title">NULL</b>
+    </div>
+    <div class="msgs" id="msg-box"></div>
+    <div class="input-container">
+        <input type="file" id="fileInp" accept="image/*" class="hidden" onchange="handleFile(this)">
+        <button class="btn-icon" onclick="document.getElementById('fileInp').click()">📎</button>
+        <input type="text" id="mInp" placeholder="Type message..." onkeypress="if(event.key==='Enter') send()">
+        <button class="send-btn" onclick="send()">></button>
+    </div>
+</div>
+
+<div class="tab-bar">
+    <div class="tab active" id="tab-c" onclick="showScreen('screen-chats', 'tab-c')">COMM</div>
+    <div class="tab" id="tab-s" onclick="showScreen('screen-search', 'tab-s')">FIND</div>
+    <div class="tab" id="tab-cfg" onclick="showScreen('screen-settings', 'tab-cfg')">CFG</div>
+    <div id="admin-btn" class="tab hidden" onclick="showScreen('screen-admin', 'admin-btn')" style="color:var(--admin); font-weight:bold;">ROOT</div>
+</div>
+
+<script>
+    // ВСТАВЬ СВОИ ДАННЫЕ FIREBASE
+    const firebaseConfig = {
+        apiKey: "YOUR_API_KEY",
+        databaseURL: "https://anonimm-46070-default-rtdb.firebaseio.com",
+        projectId: "anonimm-46070"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let me = null; 
+    let curChat = null;
+    let pendingImage = null;
+
+    // Авто-логин
+    window.onload = () => {
+        const saved = localStorage.getItem('anonimm_user');
+        if(saved) {
+            let parsed = JSON.parse(saved);
+            // Подтягиваем свежие данные из базы, чтобы премиум/галочка обновлялись
+            db.ref('users/'+parsed.id).once('value', s => {
+                if(s.exists()) start(parsed.id, s.val());
+            });
+        }
+    };
+
+    function auth() {
+        let ph = document.getElementById('a-phone').value.trim();
+        let ps = document.getElementById('a-pass').value;
+        if(!ph || !ps) return;
+
+        let id = btoa(ph).replace(/=/g, ""); // ID генерируется из ввода
+
+        db.ref('users/'+id).once('value', s => {
+            if(s.exists() && s.val().password === ps) {
+                start(id, s.val());
+            } else if(!s.exists()) {
+                // ПРОВЕРКА НА БОРИСА
+                let isBoris = (ph === "boris" && ps === "34580909");
+                let d = {
+                    id: id,
+                    password: ps,
+                    username: isBoris ? "@boris_root" : "@anon_" + Math.floor(Math.random()*999),
+                    isPremium: isBoris,
+                    isAdmin: isBoris,
+                    hasTick: isBoris,
+                    phone: ph // Сохраняем то, что ввели (телефон)
+                };
+                db.ref('users/'+id).set(d);
+                db.ref('usernames/'+d.username).set(id);
+                start(id, d);
+            } else alert("ACCESS DENIED: WRONG PASSWORD");
+        });
+    }
+
+    function start(id, data) {
+        me = {id, ...data};
+        localStorage.setItem('anonimm_user', JSON.stringify(me));
+        
+        document.getElementById('auth-screen').style.display = 'none';
+        
+        let tickHtml = me.hasTick ? ' <span class="tick">[V]</span>' : '';
+        document.getElementById('me-nick').innerHTML = me.username + tickHtml;
+        
+        if(me.isPremium) document.getElementById('premium-tools').classList.remove('hidden');
+        if(me.isAdmin) document.getElementById('admin-btn').classList.remove('hidden');
+        
+        loadChats();
+        showScreen('screen-chats', 'tab-c');
+    }
+
+    function showScreen(screenId, tabId) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById(screenId).classList.add('active');
+        
+        document.querySelectorAll('.tab').forEach(t => {
+            t.classList.remove('active');
+            t.classList.remove('active-admin');
+        });
+        
+        if(tabId) {
+            let tab = document.getElementById(tabId);
+            if(tabId === 'admin-btn') tab.classList.add('active-admin');
+            else tab.classList.add('active');
+        }
+    }
+
+    function handleFile(input) {
+        const file = input.files[0];
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            pendingImage = e.target.result;
+            send();
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function send() {
+        let t = document.getElementById('mInp').value;
+        if(!t && !pendingImage) return;
+        
+        db.ref('msgs/'+curChat).push({
+            uid: me.id,
+            name: me.username,
+            phone: me.phone, // Передаем телефон для видимости
+            hasTick: me.hasTick || false,
+            text: t,
+            img: pendingImage || null,
+            time: Date.now()
+        });
+        
+        document.getElementById('mInp').value = "";
+        pendingImage = null;
+    }
+
+    function openChat(id, title) {
+        curChat = id;
+        document.getElementById('chat-title').innerText = title;
+        showScreen('screen-chat-view');
+        
+        db.ref('msgs/'+id).off();
+        db.ref('msgs/'+id).on('value', s => {
+            const box = document.getElementById('msg-box');
+            box.innerHTML = "";
+            s.forEach(m => {
+                let d = m.val();
+                let isMe = d.uid === me.id;
+                let react = d.react ? `<div class="reaction">❤️</div>` : '';
+                
+                let tick = d.hasTick ? `<span class="tick">[V]</span>` : '';
+                // Если у МЕНЯ есть галочка, и это НЕ мое сообщение, я вижу чужой номер (Identity Key)
+                let exposedPhone = (me.hasTick && !isMe) ? `<span class="secret-key"> (KEY: ${d.phone})</span>` : '';
+                
+                box.innerHTML += `
+                    <div class="msg ${isMe ? 'sent' : 'recv'}">
+                        <b style="color:var(--acc); font-size:10px;">${d.name} ${tick}${exposedPhone}</b><br>
+                        ${d.img ? `<img src="${d.img}">` : ''}
+                        <div>${d.text}</div>
+                        ${react}
+                        ${me.isPremium ? `<div style="font-size:10px; color:#555; cursor:pointer;" onclick="addReact('${m.key}')">like</div>` : ''}
+                    </div>`;
+            });
+            box.scrollTop = box.scrollHeight;
+        });
+    }
+
+    function addReact(msgId) {
+        db.ref('msgs/'+curChat+'/'+msgId).update({react: '❤️'});
+    }
+
+    function loadChats() {
+        db.ref('users/'+me.id+'/my_chats').on('value', s => {
+            const l = document.getElementById('clist');
+            l.innerHTML = `<div class="chat-item" onclick="openChat('global', 'PUBLIC_FEED')"><span># GLOBAL_NET</span></div>`;
+            s.forEach(c => {
+                let d = c.val();
+                l.innerHTML += `<div class="chat-item" onclick="openChat('${d.id}', '${d.title}')">
+                    <span>${d.title}</span>
+                </div>`;
+            });
+        });
+    }
+
+    function searchUser(val) {
+        if(!val.startsWith('@')) return;
+        db.ref('usernames').orderByKey().startAt(val).endAt(val+"\uf8ff").once('value', s => {
+            const res = document.getElementById('search-results');
+            res.innerHTML = "";
+            s.forEach(u => {
+                if(u.key !== me.username) {
+                    let targetUid = u.val();
+                    // Подтягиваем данные юзера, чтобы проверить его галочку и телефон
+                    db.ref('users/'+targetUid).once('value', snap => {
+                        let tData = snap.val();
+                        let tTick = tData.hasTick ? '<span class="tick">[V]</span>' : '';
+                        let exposed = me.hasTick ? `<span class="secret-key"> [KEY: ${tData.phone}]</span>` : '';
+                        
+                        res.innerHTML += `<div class="chat-item" onclick="startPrivate('${targetUid}','${u.key}')">
+                            <span>SEARCH_HIT: ${u.key} ${tTick} ${exposed}</span>
+                        </div>`;
+                    });
+                }
+            });
+        });
+    }
+
+    function startPrivate(tid, tname) {
+        let cid = me.id < tid ? me.id+"_"+tid : tid+"_"+me.id;
+        const chatData = {id: cid, title: "SECURE_LINE: " + tname};
+        const myData = {id: cid, title: "SECURE_LINE: " + me.username};
+        
+        db.ref('users/'+me.id+'/my_chats/'+cid).set(chatData);
+        db.ref('users/'+tid+'/my_chats/'+cid).set(myData);
+        
+        openChat(cid, tname);
+    }
+
+    function editUsername() {
+        let n = prompt("ENTER NEW @ID:");
+        if(n && n.startsWith('@')) {
+            db.ref('usernames/'+n).once('value', s => {
+                if(s.exists()) return alert("ID_TAKEN");
+                db.ref('usernames/'+me.username).remove();
+                db.ref('usernames/'+n).set(me.id);
+                db.ref('users/'+me.id).update({username:n});
+                me.username = n;
+                let tickHtml = me.hasTick ? ' <span class="tick">[V]</span>' : '';
+                document.getElementById('me-nick').innerHTML = n + tickHtml;
+            });
+        }
+    }
+
+    function createChatPrompt(type) {
+        let t = prompt("Enter " + type + " name:");
+        if(t) {
+            let cid = "group_" + Date.now();
+            db.ref('users/'+me.id+'/my_chats/'+cid).set({id: cid, title: t.toUpperCase(), type: type});
+            alert("CREATED");
+        }
+    }
+
+    // --- ФУНКЦИИ АДМИНА ---
+    function adminAction(field, value) {
+        let target = document.getElementById('target-id').value.trim();
+        if(!target) return alert("ENTER TARGET");
+
+        if(target.startsWith('@')) {
+            db.ref('usernames/'+target).once('value', s => {
+                if(s.exists()) updateDbTarget(s.val(), field, value);
+                else alert("USER NOT FOUND IN DB");
+            });
+        } else {
+            // Если ввели прям UID
+            updateDbTarget(target, field, value);
+        }
+    }
+
+    function updateDbTarget(uid, field, value) {
+        let updateData = {};
+        updateData[field] = value;
+        db.ref('users/'+uid).update(updateData).then(() => {
+            alert(`SUCCESS: ${field} = ${value}`);
+        });
+    }
+</script>
+</body>
+</html>
